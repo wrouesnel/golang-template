@@ -752,15 +752,26 @@ func Tools() (err error) {
 			binName := toolImport[0]
 			localToolImport := toolImport[1]
 
+			// A stamp beside the binary records the import it was built from, so
+			// changing a tool's pinned version rebuilds it.
+			stamp := path.Join(toolsBinDir, "."+binName+".import")
 			if binName != "" {
 				if _, err := os.Stat(path.Join(toolsBinDir, binName)); err == nil {
-					// Skip named binary which we already have
-					continue
+					if built, err := os.ReadFile(stamp); err == nil && string(built) == localToolImport {
+						// Skip named binary which we already have, at this version
+						continue
+					}
 				}
 			}
 
 			f := func() error {
-				return sh.Run("go", "install", "-v", localToolImport)
+				if err := sh.Run("go", "install", "-v", localToolImport); err != nil {
+					return err
+				}
+				if binName != "" {
+					return os.WriteFile(stamp, []byte(localToolImport), 0o644)
+				}
+				return nil
 			}
 			toolTargets = append(toolTargets, f)
 		}
@@ -772,7 +783,7 @@ func Tools() (err error) {
 		return nil
 	}
 
-	if berr := toolBuild("static", []string{"golangci-lint", "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.13.2"},
+	if berr := toolBuild("static", []string{"golangci-lint", "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0"},
 		[]string{"gocovmerge", "github.com/wadey/gocovmerge@latest"},
 		[]string{"oapi-codegen", "github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.1"},
 	); berr != nil {
