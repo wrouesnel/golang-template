@@ -26,6 +26,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -48,7 +49,7 @@ import (
 	"sync"
 	"time"
 
-	archiver "github.com/mholt/archiver"
+	"github.com/mholt/archives"
 
 	"github.com/magefile/mage/mg"
 	"github.com/magefile/mage/sh"
@@ -1520,6 +1521,32 @@ func ReleaseBinAll() error {
 	return waitResults(buildResults)()
 }
 
+// writeArchive writes archiveDir, as a single top-level directory, to
+// archiveName in the given format. Hidden files (build stamps such as
+// .extra-ldflags) are left out of releases.
+func writeArchive(format archives.Archiver, archiveDir string, archiveName string) (rerr error) {
+	ctx := context.Background()
+	files, err := archives.FilesFromDisk(ctx, nil, map[string]string{archiveDir: filepath.Base(archiveDir)})
+	if err != nil {
+		return err
+	}
+	files = lo.Filter(files, func(f archives.FileInfo, _ int) bool {
+		return !lo.SomeBy(strings.Split(f.NameInArchive, "/"), func(part string) bool {
+			return strings.HasPrefix(part, ".")
+		})
+	})
+	out, err := os.Create(archiveName)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := out.Close(); rerr == nil {
+			rerr = cerr
+		}
+	}()
+	return format.Archive(ctx, out, files)
+}
+
 // Release builds release archives under the release/ directory.
 //
 //nolint:gocritic
@@ -1544,7 +1571,7 @@ func doRelease(OSArch string) func() error {
 				}
 				archiveDir := path.Join(binDir, platform.ArchiveDir())
 				fmt.Println("Archiving", archiveName)
-				return archiver.NewZip().Archive([]string{archiveDir}, archiveName)
+				return writeArchive(archives.Zip{}, archiveDir, archiveName)
 			})
 		}
 
@@ -1556,7 +1583,7 @@ func doRelease(OSArch string) func() error {
 			}
 			archiveDir := path.Join(binDir, platform.ArchiveDir())
 			fmt.Println("Archiving", archiveName)
-			return archiver.NewTarGz().Archive([]string{archiveDir}, archiveName)
+			return writeArchive(archives.CompressedArchive{Compression: archives.Gz{}, Archival: archives.Tar{}}, archiveDir, archiveName)
 		})
 
 		return waitResults(archiveCmds)()
