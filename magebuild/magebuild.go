@@ -1051,9 +1051,10 @@ func GithubReleaseMatrix() error {
 	return err
 }
 
-// GoGenerate runs go generate.
+// GoGenerate runs go generate. It depends on Tools, since go:generate lines
+// call build tools such as oapi-codegen from toolsBinDir.
 func GoGenerate() error {
-	mg.Deps(setup)
+	mg.Deps(setup, Tools)
 	return sh.Run("go", "generate", "./...")
 }
 
