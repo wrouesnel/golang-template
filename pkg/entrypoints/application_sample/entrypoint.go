@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/pprof"
+	"strings"
 
 	"github.com/wrouesnel/ctxstdio"
 	"github.com/wrouesnel/golang-template/version"
@@ -26,7 +27,7 @@ const Name = "application-sample"
 
 // CLIConfig is the root command line configuration parsed by kong.
 type CLIConfig struct {
-	Version kong.VersionFlag `help:"Show version number"`
+	Version kong.VersionFlag `env:"-" help:"Show version number"`
 
 	CpuProfile bool `help:"Enable CPU Profiling"`
 	MemProfile bool `help:"Enable Memory Profiling"`
@@ -44,6 +45,13 @@ type CLIConfig struct {
 	ConfigFile *pathlib.Path `default:"${default_configpath}" help:"Path to top-level configuration file"`
 
 	Run RunCmd `cmd:"" default:"1" help:"Run the application (default)"`
+}
+
+// EnvPrefix is the prefix of the environment variables flags are read from:
+// version.Name in upper case, with - and . as _, since shells can't set names
+// containing them.
+func EnvPrefix() string {
+	return strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(version.Name))
 }
 
 // kongExit carries an exit code requested by kong (e.g. for --help or --version) out of the
@@ -100,7 +108,7 @@ func Entrypoint(ctx context.Context, args []string) (exitCode int) {
 	parser, err := kong.New(&cli,
 		kong.Name(Name),
 		kong.Description(version.Description),
-		kong.DefaultEnvars(version.Name),
+		kong.DefaultEnvars(EnvPrefix()),
 		kong.Writers(stdOut, stdErr),
 		kong.Exit(func(code int) { panic(kongExit{code: code}) }),
 		kongutil.PathlibMapper(),
