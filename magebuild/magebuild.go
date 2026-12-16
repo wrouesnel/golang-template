@@ -583,41 +583,33 @@ func doSetup() {
 				panic(err)
 			}
 
-			// Look for files. Directories with a go.mod of their own are other
-			// modules (a submodule's), and Config.SkipDirs are no source.
+			// Directories with a go.mod of their own are other modules (a
+			// submodule's), and Config.SkipDirs are no source. Neither are the
+			// directories go's ./... passes over (testdata, and names starting
+			// with . or _), as lint is given goDirs: or the build's output, by
+			// its whole path, as a package can be called bindings.
 			if info.IsDir() {
-				if relpath != "." {
-					if _, err := os.Stat(filepath.Join(relpath, "go.mod")); err == nil {
-						return filepath.SkipDir
-					}
-					if skipDir(filepath.ToSlash(relpath)) {
-						return filepath.SkipDir
-					}
-				}
-				return nil
-			}
-
-			// Exclusions
-			for _, exclusion := range []string{toolsBinDir, binDir, releaseDir, coverageDir} {
-				if strings.HasPrefix(path, exclusion) {
-					if info.IsDir() {
-						return filepath.SkipDir
-					}
+				if relpath == "." {
 					return nil
 				}
-			}
-
-			if strings.Contains(path, "/vendor/") || strings.Contains(path, "/node_modules/") {
-				if info.IsDir() {
+				name := info.Name()
+				if name == "testdata" || name == "vendor" || name == "node_modules" ||
+					strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+					return filepath.SkipDir
+				}
+				if lo.Contains([]string{toolsBinDir, binDir, releaseDir, coverageDir, junitDir, nodeDir}, path) {
+					return filepath.SkipDir
+				}
+				if _, err := os.Stat(filepath.Join(relpath, "go.mod")); err == nil {
+					return filepath.SkipDir
+				}
+				if skipDir(filepath.ToSlash(relpath)) {
 					return filepath.SkipDir
 				}
 				return nil
 			}
 
-			if strings.Contains(path, ".git") {
-				if info.IsDir() {
-					return filepath.SkipDir
-				}
+			if strings.HasPrefix(info.Name(), ".git") {
 				return nil
 			}
 
