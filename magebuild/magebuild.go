@@ -141,14 +141,17 @@ var binRootName = func() string {
 		// the root of the source tree.
 		currentDir := must(filepath.Abs(must(os.Getwd())))
 		for {
-			if _, err := os.Stat(filepath.Join(currentDir, "mage.go")); os.IsNotExist(err) {
-				currentDir = filepath.Dir(currentDir)
-			} else {
+			if _, err := os.Stat(filepath.Join(currentDir, "mage.go")); !os.IsNotExist(err) {
 				return currentDir
 			}
-			if strings.HasSuffix(currentDir, strconv.QuoteRune(os.PathSeparator)) {
-				panic("Could not locate repo root nor mage.go")
+			// The filesystem's root is its own parent. With neither a
+			// repository nor mage.go above it (a mage binary run in an
+			// unpacked source tarball), the working directory stands in.
+			parent := filepath.Dir(currentDir)
+			if parent == currentDir {
+				return must(filepath.Abs(must(os.Getwd())))
 			}
+			currentDir = parent
 		}
 	}
 	return repo.Path
