@@ -1394,12 +1394,13 @@ func makeBuilder(cmd string, platform Platform) func() error {
 			return errors.Wrapf(err, "error making directory: cmd: %s", cmd)
 		}
 
-		// EXTRA_LDFLAGS are more link flags (as -X symbols the build sets,
-		// beside the version). They're recorded beside the binaries, so a
-		// change of them alone builds them again.
-		stamp, err := extraLDFlagsStamp(platform.PlatformDir())
+		// The link flags (the version, and EXTRA_LDFLAGS) are recorded
+		// beside the binaries, so a change of them alone builds them again:
+		// a commit, which changes the version but no source, or new
+		// EXTRA_LDFLAGS.
+		stamp, err := ldflagsStamp(platform.PlatformDir())
 		if err != nil {
-			return errors.Wrapf(err, "error recording EXTRA_LDFLAGS: cmd: %s", cmd)
+			return errors.Wrapf(err, "error recording the link flags: cmd: %s", cmd)
 		}
 		Log("Checking for changes:", platform.PlatformBin(cmd))
 		if changed, err := target.Path(platform.PlatformBin(cmd), append([]string{stamp}, binSrc...)...); !changed {
@@ -1429,11 +1430,11 @@ func ldflags() string {
 	return flags
 }
 
-// extraLDFlagsStamp records EXTRA_LDFLAGS in dir, rewriting the file only
-// when they change, and returns its path: an input of the binaries.
-func extraLDFlagsStamp(dir string) (string, error) {
-	path := filepath.Join(dir, ".extra-ldflags")
-	want := os.Getenv("EXTRA_LDFLAGS")
+// ldflagsStamp records the link flags in dir, rewriting the file only when
+// they change, and returns its path: an input of the binaries.
+func ldflagsStamp(dir string) (string, error) {
+	path := filepath.Join(dir, ".ldflags")
+	want := ldflags()
 	if have, err := os.ReadFile(path); err == nil && string(have) == want {
 		return path, nil
 	}
@@ -1528,7 +1529,7 @@ func ReleaseBinAll() error {
 
 // writeArchive writes archiveDir, as a single top-level directory, to
 // archiveName in the given format. Hidden files (build stamps such as
-// .extra-ldflags) are left out of releases.
+// .ldflags) are left out of releases.
 func writeArchive(format archives.Archiver, archiveDir string, archiveName string) (rerr error) {
 	ctx := context.Background()
 	files, err := archives.FilesFromDisk(ctx, nil, map[string]string{archiveDir: filepath.Base(archiveDir)})

@@ -87,8 +87,9 @@ history (`fetch-depth: 0`) for N.
 ### Link flags
 
 `EXTRA_LDFLAGS` adds to the binaries' link flags, as `-X` symbols a build sets beside the version
-(`EXTRA_LDFLAGS="-X example.com/app/pkg/x.Value=..." go run mage.go binary`). They're recorded
-beside the binaries (`bin/*/.extra-ldflags`), so changing them alone builds the binaries again.
+(`EXTRA_LDFLAGS="-X example.com/app/pkg/x.Value=..." go run mage.go binary`). The link flags,
+the version among them, are recorded beside the binaries (`bin/*/.ldflags`), so changing them
+alone (new `EXTRA_LDFLAGS`, or a commit, which changes the version) builds the binaries again.
 
 ## Configuration
 
