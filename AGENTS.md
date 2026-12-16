@@ -59,5 +59,7 @@ setup.
   `Dockerfile` `ENTRYPOINT`.
 * Delete `.nvmrc` if there is no web interface. If there is, uncomment the `npm` entry in
   `.github/dependabot.yml`.
+* `LICENSE` is MIT. Update the copyright year, or replace it if the project uses another
+  license.
 * Read the README.md to understand template structure and then replace it with
   the actual README.md
