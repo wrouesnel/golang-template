@@ -729,61 +729,72 @@ func concurrencyLimitedBuild(buildCmds ...interface{}) error {
 	return resultErr
 }
 
-// Tools builds build tools of the project and is depended on by all other build targets.
-func Tools() (err error) {
-	mg.Deps(setup)
+// generatorTools are the tools go:generate lines call, as {binary, go
+// install argument}: GoGenerate builds them, and so do releases and
+// container builds, which generate first.
+var generatorTools = [][]string{
+	{"oapi-codegen", "github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.1"},
+}
+
+// checkTools are the tools lint, style and coverage use.
+var checkTools = [][]string{
+	{"golangci-lint", "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0"},
+	{"gocovmerge", "github.com/wadey/gocovmerge@v0.0.0-20160331181800-b5bfa59ec0ad"},
+}
+
+// buildTools installs tools into toolsBinDir, passing over those already
+// built from the same import.
+func buildTools(toolType string, tools [][]string) (err error) {
 	// Catch panics and convert to errors
 	defer func() {
 		if perr := recover(); perr != nil {
-			err = perr.(error)
+			err = fmt.Errorf("building %s tools: %v", toolType, perr)
 		}
 	}()
 
-	toolBuild := func(toolType string, tools ...[]string) error {
-		toolTargets := []interface{}{}
-		for _, toolImport := range tools {
-			binName := toolImport[0]
-			localToolImport := toolImport[1]
+	toolTargets := []interface{}{}
+	for _, toolImport := range tools {
+		binName := toolImport[0]
+		localToolImport := toolImport[1]
 
-			// A stamp beside the binary records the import it was built from, so
-			// changing a tool's pinned version rebuilds it.
-			stamp := path.Join(toolsBinDir, "."+binName+".import")
+		// A stamp beside the binary records the import it was built from, so
+		// changing a tool's pinned version rebuilds it.
+		stamp := path.Join(toolsBinDir, "."+binName+".import")
+		if binName != "" {
+			if _, err := os.Stat(path.Join(toolsBinDir, binName)); err == nil {
+				if built, err := os.ReadFile(stamp); err == nil && string(built) == localToolImport {
+					// Skip named binary which we already have, at this version
+					continue
+				}
+			}
+		}
+
+		f := func() error {
+			if err := sh.Run("go", "install", "-v", localToolImport); err != nil {
+				return err
+			}
 			if binName != "" {
-				if _, err := os.Stat(path.Join(toolsBinDir, binName)); err == nil {
-					if built, err := os.ReadFile(stamp); err == nil && string(built) == localToolImport {
-						// Skip named binary which we already have, at this version
-						continue
-					}
-				}
+				return os.WriteFile(stamp, []byte(localToolImport), 0o644)
 			}
-
-			f := func() error {
-				if err := sh.Run("go", "install", "-v", localToolImport); err != nil {
-					return err
-				}
-				if binName != "" {
-					return os.WriteFile(stamp, []byte(localToolImport), 0o644)
-				}
-				return nil
-			}
-			toolTargets = append(toolTargets, f)
+			return nil
 		}
-
-		Log("Build", toolType, "tools")
-		if berr := concurrencyLimitedBuild(toolTargets...); berr != nil {
-			return berr
-		}
-		return nil
+		toolTargets = append(toolTargets, f)
 	}
 
-	if berr := toolBuild("static", []string{"golangci-lint", "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0"},
-		[]string{"gocovmerge", "github.com/wadey/gocovmerge@latest"},
-		[]string{"oapi-codegen", "github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.1"},
-	); berr != nil {
-		return berr
-	}
+	Log("Build", toolType, "tools")
+	return concurrencyLimitedBuild(toolTargets...)
+}
 
-	return nil
+// generateTools builds the tools go:generate calls.
+func generateTools() error {
+	mg.Deps(setup)
+	return buildTools("generator", generatorTools)
+}
+
+// Tools builds build tools of the project and is depended on by all other build targets.
+func Tools() error {
+	mg.Deps(setup, generateTools)
+	return buildTools("check", checkTools)
 }
 
 //nolint:perfsprint
@@ -1043,10 +1054,11 @@ func GithubReleaseMatrix() error {
 	return err
 }
 
-// GoGenerate runs go generate. It depends on Tools, since go:generate lines
-// call build tools such as oapi-codegen from toolsBinDir.
+// GoGenerate runs go generate. go:generate lines call tools such as
+// oapi-codegen from toolsBinDir, so it builds those first (generatorTools):
+// not the linters, which releases and container builds don't need.
 func GoGenerate() error {
-	mg.Deps(setup, Tools)
+	mg.Deps(setup, generateTools)
 	return sh.Run("go", "generate", "./...")
 }
 
