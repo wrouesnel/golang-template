@@ -16,6 +16,7 @@ below the title.
 |---|---|
 | `cmd/<binary>/main.go` | Minimal `main` package for each binary. It only calls the entrypoint. |
 | `pkg/entrypoints/<binary>/` | The real application: command line parsing, logging, config loading and commands. |
+| `pkg/entrypoints/application_sample/*_test.go` | Example tests, written with go-check (`gopkg.in/check.v1`): how to test an entrypoint end to end and a package's internals. |
 | `pkg/` | Other exportable packages of the application. |
 | `version/` | Application name, description and version. `Version` is set at link time by the build. |
 | `golang-template.yml` | Default configuration file, loaded from the working directory. |
