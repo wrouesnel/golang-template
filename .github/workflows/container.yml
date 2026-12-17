@@ -97,6 +97,11 @@ jobs:
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # Only the default branch's builds move :latest (the raw tag below).
+          # By default a semver tag's push does too, and an older backport
+          # tag would roll it back.
+          flavor: |
+            latest=false
           tags: |
             # set latest tag for default branch
             type=raw,value=latest,enable={{is_default_branch}}
