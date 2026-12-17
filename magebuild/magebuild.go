@@ -961,6 +961,23 @@ func Fmt() error {
 	return formattingLinter(true)
 }
 
+// coverProfile is the path of the coverage profile Test writes for pkg.
+func coverProfile(pkg string) string {
+	return path.Join(coverageDir, strings.ReplaceAll(pkg, "/", "-")+".out")
+}
+
+// coverProfiles are the profiles in .coverage of pkgs, and the others there
+// (stale: a package since removed, whose profile can't be reported).
+func coverProfiles(pkgs []string) ([]string, []string, error) {
+	files, err := listCoverageFiles()
+	if err != nil && !os.IsNotExist(err) {
+		return nil, nil, err
+	}
+	wanted := lo.SliceToMap(pkgs, func(pkg string) (string, bool) { return coverProfile(pkg), true })
+	found, stale := lo.FilterReject(files, func(file string, _ int) bool { return wanted[file] })
+	return found, stale, nil
+}
+
 func listCoverageFiles() ([]string, error) {
 	result := []string{}
 	finfos, derr := os.ReadDir(coverageDir)
@@ -1003,12 +1020,9 @@ func Test() error {
 	// Coverage adds the profiles' counts up.
 	pkgs := goPkgs()
 	coverPkg := "-coverpkg=" + strings.Join(pkgs, ",")
-	//nolint:perfsprint
 	for _, pkg := range pkgs {
-		coverProfile := path.Join(coverageDir,
-			fmt.Sprintf("%s%s", strings.ReplaceAll(pkg, "/", "-"), ".out"))
 		testErr := sh.Run("go", "test", "-v", "-covermode", "count", coverPkg,
-			fmt.Sprintf("-coverprofile=%s", coverProfile), pkg)
+			"-coverprofile="+coverProfile(pkg), pkg)
 		if testErr != nil {
 			return testErr
 		}
@@ -1036,13 +1050,20 @@ func CrossBuild() error {
 	return nil
 }
 
-// Coverage sums up the coverage profiles in .coverage. It does not clean up after itself or before.
+// Coverage sums up Test's coverage profiles in .coverage into .cover.out. Run
+// Test first: profiles of packages since removed are passed over, and with
+// none at all it fails.
 func Coverage() error {
 	mg.Deps(setup)
-	// Clean up coverage directory
-	coverFiles, derr := listCoverageFiles()
-	if derr != nil {
-		return derr
+	coverFiles, stale, err := coverProfiles(goPkgs())
+	if err != nil {
+		return err
+	}
+	for _, file := range stale {
+		Log("Coverage: passing over a profile of no package:", file)
+	}
+	if len(coverFiles) == 0 {
+		return fmt.Errorf("no coverage profiles in %s: run test first", constCoverageDir)
 	}
 
 	mergedCoverage, err := sh.Output("gocovmerge", coverFiles...)

@@ -414,3 +414,41 @@ func (s *SourceSuite) TestPackageFiles(c *C) {
 		"/src/templates/x.tmpl",
 	})
 }
+
+// CoverageSuite tests which of .coverage's profiles Coverage merges.
+type CoverageSuite struct {
+	saved string
+}
+
+var _ = Suite(&CoverageSuite{})
+
+func (s *CoverageSuite) SetUpTest(c *C) {
+	s.saved = coverageDir
+	coverageDir = c.MkDir()
+}
+
+func (s *CoverageSuite) TearDownTest(c *C) {
+	coverageDir = s.saved
+}
+
+// TestStaleProfilesPassedOver checks a removed package's profile, left from
+// an earlier Test, isn't merged: go tool cover fails on its files.
+func (s *CoverageSuite) TestStaleProfilesPassedOver(c *C) {
+	for _, pkg := range []string{"example.com/m/kept", "example.com/m/removed"} {
+		c.Assert(os.WriteFile(coverProfile(pkg), []byte("mode: count\n"), 0o600), IsNil)
+	}
+	found, stale, err := coverProfiles([]string{"example.com/m/kept", "example.com/m/untested"})
+	c.Assert(err, IsNil)
+	c.Check(found, DeepEquals, []string{coverProfile("example.com/m/kept")})
+	c.Check(stale, DeepEquals, []string{coverProfile("example.com/m/removed")})
+}
+
+// TestNoProfiles checks no .coverage at all is no profiles, not an error:
+// Coverage reports that, rather than merging nothing to 0%.
+func (s *CoverageSuite) TestNoProfiles(c *C) {
+	coverageDir = filepath.Join(coverageDir, "missing")
+	found, stale, err := coverProfiles([]string{"example.com/m/kept"})
+	c.Assert(err, IsNil)
+	c.Check(found, HasLen, 0)
+	c.Check(stale, HasLen, 0)
+}
