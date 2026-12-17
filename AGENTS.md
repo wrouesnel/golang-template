@@ -26,7 +26,9 @@ Write tests with [go-check](https://gopkg.in/check.v1) (`gopkg.in/check.v1`, dot
 following `pkg/entrypoints/application_sample`:
 
 * Each package's tests hook go-check into `go test` exactly once, with
-  `func Test(t *testing.T) { TestingT(t) }` (as in `suite_test.go`). Suites are structs
+  `func Test(t *testing.T) { TestingT(t) }` (as in `suite_test.go`), in one test file
+  only: a package's internal and external tests build into one test binary, and a second
+  hook runs every suite twice. Suites are structs
   registered with `var _ = Suite(&FooSuite{})`, and their tests are `TestX(c *C)` methods
   that use `c.Check`/`c.Assert` and `Commentf`.
 * Test entrypoints end to end by calling `Entrypoint(ctx, args)` directly, with standard
@@ -36,6 +38,8 @@ following `pkg/entrypoints/application_sample`:
 * Test unexported code from `_internal_test.go` files in the package itself, as in
   `config_internal_test.go`. Give tests an in-memory afero filesystem where the code takes
   a `pathlib.Path`.
+* `main` calls `exit`, a variable holding `os.Exit`, so `cmd/<binary>/main_test.go` can run
+  `main()` itself. Test nothing else there.
 * Keep a test that loads the shipped configuration file, so it can't drift from the
   configuration struct.
 * The sample command returns at once, so signal handling isn't tested there. An

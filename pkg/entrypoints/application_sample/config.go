@@ -9,17 +9,11 @@ import (
 // This includes ensuring that the necessary providers from other parts of the application
 // are loaded.
 func UnmarshalConfig(path *pathlib.Path, config *EntrypointConfig) error {
-	configFile, err := path.Open()
+	data, err := path.ReadFile()
 	if err != nil {
 		return err
 	}
-	defer configFile.Close()
-
-	loader, err := yaml.NewLoader(configFile, YamlOption())
-	if err != nil {
-		return err
-	}
-	return loader.Load(config)
+	return yaml.Load(data, config, YamlOption())
 }
 
 // YamlOption returns the correct YAML options for decoding entrypoint configuration.
