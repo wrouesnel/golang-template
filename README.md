@@ -78,11 +78,15 @@ The build stamps every binary with a version which sorts in the order builds wer
 | N commits after it, on the default branch or a detached HEAD | `vX.Y.(Z+1)-dev.N.gHASH` |
 | before any tag | `v0.0.1-dev.N.gHASH`, N its commits in all |
 | on another branch | `vX.Y.(Z+1)-branch-NAME.N.gHASH`, below the default branch's |
+| tagged `vX.Y.Z-PRE` (a pre-release, as `v1.3.0-rc1`) | `vX.Y.Z-PRE` |
+| N commits after a pre-release | `vX.Y.Z-PRE.dev.N.gHASH`, below the next pre-release or `vX.Y.Z` |
 | with uncommitted changes | the above, ending `-dirty` |
 
 Release by tagging `vX.Y.Z` on the default branch, which is never rewritten, so N only grows.
 In a repository whose other tags are another program's, tag `PREFIXvX.Y.Z` and set
-`VERSION_TAG_MATCH=PREFIXv*`. `VERSION` and `VERSION_SHORT` override it. CI needs the whole
+`VERSION_TAG_MATCH=PREFIXv*`. A matching tag which isn't a version (as `v1.2`) stops the build
+rather than stamp it `v0.0.0`: narrow `VERSION_TAG_MATCH` to pass over it. Only a build outside a
+git repository is `v0.0.0`. `VERSION` and `VERSION_SHORT` override it. CI needs the whole
 history (`fetch-depth: 0`) for N.
 
 ### Link flags

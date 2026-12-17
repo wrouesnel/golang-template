@@ -37,10 +37,14 @@ type VersionSuite struct {
 
 var _ = Suite(&VersionSuite{})
 
+// versionEnv is the environment the version is worked out from, which the
+// tests set for themselves.
+var versionEnv = []string{"VERSION_TAG_MATCH", "VERSION", "GIT_DIR"}
+
 func (s *VersionSuite) SetUpTest(c *C) {
 	// The project's own VERSION_TAG_MATCH, if any, isn't the test's.
 	s.env = map[string]string{}
-	for _, name := range []string{"VERSION_TAG_MATCH"} {
+	for _, name := range versionEnv {
 		if v, ok := os.LookupEnv(name); ok {
 			s.env[name] = v
 			c.Assert(os.Unsetenv(name), IsNil)
@@ -53,7 +57,9 @@ func (s *VersionSuite) SetUpTest(c *C) {
 
 func (s *VersionSuite) TearDownTest(c *C) {
 	s.restore()
-	c.Check(os.Unsetenv("VERSION_TAG_MATCH"), IsNil)
+	for _, name := range versionEnv {
+		c.Check(os.Unsetenv(name), IsNil)
+	}
 	for name, v := range s.env {
 		c.Check(os.Setenv(name, v), IsNil)
 	}
@@ -133,6 +139,42 @@ func (s *VersionSuite) TestTagMatch(c *C) {
 	c.Check(s.describe(c), Equals, "v1.2.3")
 }
 
+func (s *VersionSuite) TestPreReleaseTag(c *C) {
+	s.git(c, "tag", "v1.3.0-rc1")
+	c.Check(s.describe(c), Equals, "v1.3.0-rc1")
+}
+
+func (s *VersionSuite) TestAfterPreReleaseTag(c *C) {
+	s.git(c, "tag", "v1.3.0-rc.1")
+	s.commit(c, "second")
+	c.Check(s.describe(c), Equals, "v1.3.0-rc.1.dev.1.g"+s.hash(c))
+}
+
+// TestTagNotAVersionFails checks a tag which isn't vX.Y.Z stops the build,
+// rather than stamping it v0.0.0, and VERSION_TAG_MATCH passes over it.
+func (s *VersionSuite) TestTagNotAVersionFails(c *C) {
+	s.git(c, "tag", "v1.2.3")
+	s.commit(c, "second")
+	s.git(c, "tag", "v1.4")
+	_, err := describe()
+	c.Check(err, ErrorMatches, `.*"v1\.4-0-g[0-9a-f]+", not a vX\.Y\.Z.*VERSION_TAG_MATCH.*`)
+	c.Check(func() { getVersion() }, PanicMatches, `working out the version.*v1\.4.*`)
+
+	c.Assert(os.Setenv("VERSION_TAG_MATCH", "v[0-9]*.[0-9]*.[0-9]*"), IsNil)
+	c.Check(s.describe(c), Equals, "v1.2.4-dev.1.g"+s.hash(c))
+}
+
+func (s *VersionSuite) TestVersionFromEnvironment(c *C) {
+	s.git(c, "tag", "v1.4")
+	c.Assert(os.Setenv("VERSION", "v2.0.0"), IsNil)
+	c.Check(getVersion(), Equals, "v2.0.0")
+}
+
+func (s *VersionSuite) TestNoRepositoryIsVersionZero(c *C) {
+	c.Assert(os.Setenv("GIT_DIR", c.MkDir()+"/none"), IsNil)
+	c.Check(getVersion(), Equals, "v0.0.0")
+}
+
 // TestVersionsSortInBuildOrder checks the promise describe makes: versions
 // sort in the order builds were made, a release above its pre-releases, and
 // the default branch's builds above other branches'.
@@ -150,7 +192,28 @@ func (s *VersionSuite) TestVersionsSortInBuildOrder(c *C) {
 	s.git(c, "tag", "v1.2.4")
 	released := s.describe(c)
 
-	ordered := []string{tagged, branch, dev1, dev2, released}
+	checkOrdered(c, tagged, branch, dev1, dev2, released)
+}
+
+// TestPreReleasesSortInBuildOrder checks builds after a pre-release sort
+// above it, and below the next pre-release and the release.
+func (s *VersionSuite) TestPreReleasesSortInBuildOrder(c *C) {
+	s.git(c, "tag", "v1.2.3")
+	s.commit(c, "second")
+	s.git(c, "tag", "v1.3.0-rc1")
+	rc1 := s.describe(c)
+	s.commit(c, "third")
+	dev := s.describe(c)
+	s.git(c, "tag", "v1.3.0-rc2")
+	rc2 := s.describe(c)
+	s.commit(c, "fourth")
+	s.git(c, "tag", "v1.3.0")
+	released := s.describe(c)
+
+	checkOrdered(c, "v1.2.3", rc1, dev, rc2, released)
+}
+
+func checkOrdered(c *C, ordered ...string) {
 	for i := 1; i < len(ordered); i++ {
 		c.Check(semver.Compare(ordered[i-1], ordered[i]), Equals, -1,
 			Commentf("%s should sort below %s", ordered[i-1], ordered[i]))
@@ -164,6 +227,7 @@ func (s *VersionSuite) TestVersionShort(c *C) {
 		"v1.2.4-dev.2.gabc1234-dirty": "v1.2.4",
 		"v1.2.3":                      "v1.2.3",
 		"v1.2.3+build":                "v1.2.3",
+		"v1.3.0-rc1.dev.1.gabc1234":   "v1.3.0",
 		"not a version":               "v0.0.0",
 	} {
 		version = v

@@ -357,7 +357,9 @@ func git(args ...string) (string, error) {
 }
 
 var (
-	describeRx = regexp.MustCompile(`^(.*?)v(\d+)\.(\d+)\.(\d+)-(\d+)-g([0-9a-f]+)(-dirty)?$`)
+	// A tag's vX.Y.Z, its pre-release (as rc1) if it has one, then git
+	// describe --long's commit count and hash.
+	describeRx = regexp.MustCompile(`^(.*?)v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?-(\d+)-g([0-9a-f]+)$`)
 	branchRx   = regexp.MustCompile(`[^0-9A-Za-z-]+`)
 )
 
@@ -370,6 +372,11 @@ var (
 //   - before any tag, v0.0.1-dev.N.gHASH, N the commits in all;
 //   - on another branch, -branch-NAME.N in place of -dev.N, sorting below;
 //   - uncommitted changes end it with -dirty.
+//
+// A pre-release tag, vX.Y.Z-PRE (as v1.3.0-rc1), is vX.Y.Z-PRE, and builds
+// after it are vX.Y.Z-PRE.dev.N.gHASH, which sort between it and the next
+// pre-release or vX.Y.Z. A tag which is not vX.Y.Z is an error, not v0.0.0:
+// set VERSION_TAG_MATCH so git describe passes over it.
 //
 // VERSION_TAG_MATCH (git describe --match, as app-v*) limits the tags, in a
 // repository whose other tags are another program's. N needs the whole
@@ -394,15 +401,24 @@ func describe() (string, error) {
 		dirty = "-dirty"
 	}
 	atoi := func(s string) int { n, _ := strconv.Atoi(strings.TrimSpace(s)); return n }
-	major, minor, patch, count := 0, 0, 0, 0
+	major, minor, patch, count, pre := 0, 0, 0, 0, ""
 	if desc, err := git("describe", "--tags", "--long", "--abbrev=7", "--match", match); err == nil {
 		m := describeRx.FindStringSubmatch(desc)
 		if m == nil {
-			return "", fmt.Errorf("git describe gave %q, not a vX.Y.Z tag's description", desc)
+			return "", fmt.Errorf("git describe --match %q gave %q, not a vX.Y.Z or vX.Y.Z-PRE tag's description: set VERSION_TAG_MATCH to pass over the tag", match, desc)
 		}
-		major, minor, patch, count = atoi(m[2]), atoi(m[3]), atoi(m[4]), atoi(m[5])
+		major, minor, patch, pre, count = atoi(m[2]), atoi(m[3]), atoi(m[4]), m[5], atoi(m[6])
+		if pre != "" {
+			if tagged := fmt.Sprintf("v%d.%d.%d-%s", major, minor, patch, pre); !semver.IsValid(tagged) {
+				return "", fmt.Errorf("tag %q has %s, which is not a valid semantic version", desc, tagged)
+			}
+		}
 		if count == 0 && dirty == "" {
-			return fmt.Sprintf("v%d.%d.%d", major, minor, patch), nil
+			v := fmt.Sprintf("v%d.%d.%d", major, minor, patch)
+			if pre != "" {
+				v += "-" + pre
+			}
+			return v, nil
 		}
 	} else {
 		out, err := git("rev-list", "--count", "HEAD")
@@ -423,7 +439,13 @@ func describe() (string, error) {
 			line = "branch-" + strings.Trim(branchRx.ReplaceAllString(cur, "-"), "-")
 		}
 	}
-	v := fmt.Sprintf("v%d.%d.%d-%s.%d.g%s%s", major, minor, patch+1, line, count, hash, dirty)
+	// After a release, the next patch's pre-release; after a pre-release,
+	// that pre-release's.
+	base := fmt.Sprintf("v%d.%d.%d-", major, minor, patch+1)
+	if pre != "" {
+		base = fmt.Sprintf("v%d.%d.%d-%s.", major, minor, patch, pre)
+	}
+	v := fmt.Sprintf("%s%s.%d.g%s%s", base, line, count, hash, dirty)
 	if !semver.IsValid(v) {
 		return "", fmt.Errorf("%s is not a valid semantic version", v)
 	}
@@ -439,9 +461,16 @@ func getVersion() string {
 	if v := os.Getenv("VERSION"); v != "" {
 		return v
 	}
+	// Without git or a repository (as a source archive's build) there is
+	// nothing to describe, and the version is v0.0.0. Any other failure
+	// stops the build, rather than stamp a release v0.0.0.
+	if _, err := git("rev-parse", "--git-dir"); err != nil {
+		Log("Not in a git repository: the version is v0.0.0 (set VERSION to override)")
+		return "v0.0.0"
+	}
 	v, err := describe()
 	if err != nil {
-		return "v0.0.0"
+		panic(fmt.Errorf("working out the version (set VERSION to override): %w", err))
 	}
 	return v
 }
