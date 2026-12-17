@@ -696,22 +696,7 @@ func doSetup() {
 		}
 		return results
 	}
-	goCmds = func() []string {
-		results := []string{}
-
-		finfos, err := os.ReadDir(cmdDir)
-		if err != nil {
-			panic(err)
-		}
-		for _, finfo := range finfos {
-			// Each binary is a directory - skip files such as README.md
-			if !finfo.IsDir() {
-				continue
-			}
-			results = append(results, finfo.Name())
-		}
-		return results
-	}()
+	goCmds = must(listCmds(cmdDir))
 
 	// Ensure output dirs exist
 	for _, dir := range outputDirs {
@@ -1508,6 +1493,25 @@ func getCurrentPlatform() *Platform {
 	return curPlatform
 }
 
+// listCmds lists the commands under dir (cmd/): each is a directory, so files
+// such as README.md are passed over. A library has no cmd/, and no commands.
+func listCmds(dir string) ([]string, error) {
+	finfos, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	results := []string{}
+	for _, finfo := range finfos {
+		if finfo.IsDir() {
+			results = append(results, finfo.Name())
+		}
+	}
+	return results, nil
+}
+
 // Binary build a binary for the current platform.
 func Binary() error {
 	mg.Deps(setup)
@@ -1620,6 +1624,11 @@ func doRelease(OSArch string) func() error {
 	return func() error {
 		if err := ReleaseBin(OSArch); err != nil {
 			return err
+		}
+		// A library, or commands none of which build here: nothing to archive.
+		if !lo.SomeBy(goCmds, func(cmd string) bool { return buildsOn(cmd, platform) }) {
+			fmt.Println("No commands to release for", OSArch)
+			return nil
 		}
 
 		archiveCmds := map[string]func() error{}

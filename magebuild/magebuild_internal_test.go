@@ -401,6 +401,24 @@ func (s *SourceSuite) TestCmdOSes(c *C) {
 	c.Check(buildsOn("anything-else", windows), Equals, true)
 }
 
+// TestListCmds checks commands are cmd/'s directories, and a library, with
+// no cmd/, has none rather than failing.
+func (s *SourceSuite) TestListCmds(c *C) {
+	dir := c.MkDir()
+	c.Assert(os.Mkdir(filepath.Join(dir, "tool"), 0o700), IsNil)
+	c.Assert(os.WriteFile(filepath.Join(dir, "README.md"), nil, 0o600), IsNil)
+	cmds, err := listCmds(dir)
+	c.Assert(err, IsNil)
+	c.Check(cmds, DeepEquals, []string{"tool"})
+
+	cmds, err = listCmds(filepath.Join(dir, "missing"))
+	c.Assert(err, IsNil)
+	c.Check(cmds, HasLen, 0)
+
+	_, err = listCmds(filepath.Join(dir, "README.md"))
+	c.Check(err, NotNil)
+}
+
 func (s *SourceSuite) TestPackageFiles(c *C) {
 	files := []string{
 		"/src/pkg/a/a.go",

@@ -67,6 +67,10 @@ every command for each platform before `test` (`CrossBuild`), and more names for
 `VERSION_TAG_MATCH` (`VersionTagMatchEnv`). A target of the project's own is a function in
 its `magefile.go`, beside the imported ones.
 
+A library, with no `cmd/`, has no commands: `binary` and the release targets build nothing,
+and the rest work as they do for a program. Its CI needs `integration.yml` and
+`codeql-analysis.yml`, but not `container.yml` or `release.yml`.
+
 ### Versions
 
 The build stamps every binary with a version which sorts in the order builds were made
